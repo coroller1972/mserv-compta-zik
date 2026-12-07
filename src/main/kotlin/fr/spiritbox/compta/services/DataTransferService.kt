@@ -113,6 +113,7 @@ class DataTransferService(
                 teachersById,
                 musiciansById,
                 importedSettings.settingsByYear,
+                importedSettings.termsById,
                 dataTransfer.formatVersion,
             )
             val individualCoursesById = importIndividualCourses(
@@ -214,6 +215,10 @@ class DataTransferService(
             if (year !in settingsYears) errors += "Band ${band.id ?: band.name} references missing year $year."
             band.teacherId?.let { if (it !in teacherIds) errors += "Band ${band.id ?: band.name} references missing teacher $it." }
             band.memberIds.forEach { if (it !in musicianIds) errors += "Band ${band.id ?: band.name} references missing musician $it." }
+            band.memberJoins.orEmpty().forEach { join ->
+                if (join.musicianId !in band.memberIds) errors += "Band ${band.id ?: band.name} gives an entry term to non-member ${join.musicianId}."
+                if (termById[join.joinedTermId]?.second != year) errors += "Band ${band.id ?: band.name} references entry term ${join.joinedTermId} outside $year."
+            }
         }
         data.individualCourses.forEach { course ->
             val year = runCatching { course.year.forImport(data.formatVersion) }.getOrElse {
@@ -352,6 +357,7 @@ class DataTransferService(
         teachersById: Map<UUID, TeacherEntity>,
         musiciansById: Map<UUID, MusicianEntity>,
         settingsByYear: Map<Int, AccountingYearSettingsEntity>,
+        termsById: Map<UUID, TermEntity>,
         formatVersion: Int,
     ): Map<UUID, BandEntity> {
         val bandsById = mutableMapOf<UUID, BandEntity>()
@@ -367,10 +373,12 @@ class DataTransferService(
             }
             bandRepository.persist(band).awaitSuspending()
             requireNotNull(dto.id) { "Band id is required in import." }.let { bandsById[it] = band }
+            val joinedTermIds = dto.memberJoins.orEmpty().associate { it.musicianId to it.joinedTermId }
             dto.memberIds.distinct().forEach { musicianId ->
                 bandMemberRepository.persist(BandMemberEntity().apply {
                     this.band = band
                     this.musician = musiciansById.required(musicianId, "Musician")
+                    this.joinedTerm = joinedTermIds[musicianId]?.let { termsById.required(it, "Term") }
                 }).awaitSuspending()
             }
         }

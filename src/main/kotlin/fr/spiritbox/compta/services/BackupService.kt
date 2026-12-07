@@ -137,6 +137,7 @@ class BackupService(
         reference("band", "teacher_id", "teacher", true)
         reference("band_member", "band_id", "band")
         reference("band_member", "musician_id", "musician")
+        reference("band_member", "joined_term_id", "term", true)
         reference("individual_course", "settings_id", "accounting_year_settings")
         reference("individual_course", "teacher_id", "teacher")
         reference("individual_course", "musician_id", "musician")
