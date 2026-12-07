@@ -212,11 +212,12 @@ class AccountingYearService(
             .groupingBy { it }
             .eachCount()
 
-        val groupMemberIds = bands
-            .flatMap { band -> band.members.mapNotNull { it.musician.id } }
-            .toSet()
-        val groupMembershipCounts = bands
-            .flatMap { band -> band.members.mapNotNull { it.musician.id } }
+        // Un membre arrivé en cours d'année ne compte qu'à partir de son trimestre d'entrée : il n'apparaît pas
+        // dans les trimestres précédents et ne paie donc pas la cotisation, facturée au premier trimestre.
+        val activeMemberIds = bands
+            .flatMap { band -> band.members.filter { it.isMemberDuring(term) }.mapNotNull { it.musician.id } }
+        val groupMemberIds = activeMemberIds.toSet()
+        val groupMembershipCounts = activeMemberIds
             .groupingBy { it }
             .eachCount()
         val firstTerm = settings.terms.minByOrNull { it.displayOrder }
@@ -389,8 +390,20 @@ class AccountingYearService(
             .mapNotNull { document ->
             document.musician?.id?.let { it to document }
         }.toMap()
-        val documents = billing.studentInvoices
-            .filter { it.totalAmount > BigDecimal.ZERO }
+        val billedDrafts = billing.studentInvoices.filter { it.totalAmount > BigDecimal.ZERO }
+        // Un brouillon dont l'élève n'a plus rien à payer sur le trimestre (membre retiré, entré plus tard dans
+        // l'année…) disparaît : sinon il serait finalisé avec un montant périmé et bloquerait la clôture.
+        val billedMusicianIds = billedDrafts.map { it.musicianId }.toSet()
+        documentsByMusician.values
+            .filter { it.status == GeneratedDocumentStatus.DRAFT && it.musician?.id !in billedMusicianIds }
+            .forEach { stale ->
+                auditService.record(
+                    "DOCUMENT", stale.id, "DRAFT_DISCARDED",
+                    mapOf("musicianId" to stale.musician?.id, "totalAmount" to stale.totalAmount),
+                )
+                generatedDocumentRepository.delete(stale).awaitSuspending()
+            }
+        val documents = billedDrafts
             .map { draft ->
                 val existingDocument = documentsByMusician[draft.musicianId]
                 if (existingDocument != null && existingDocument.status != GeneratedDocumentStatus.DRAFT) {
@@ -702,6 +715,9 @@ class AccountingYearService(
     )
 
     private fun conflict(message: String): Nothing = throw ClientErrorException(message, Response.Status.CONFLICT)
+
+    private fun BandMemberEntity.isMemberDuring(term: TermEntity): Boolean =
+        joinedTerm?.let { it.displayOrder <= term.displayOrder } ?: true
 
     private fun generateStudentInvoicePdf(
         year: Int,

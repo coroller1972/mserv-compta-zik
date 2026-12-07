@@ -1276,6 +1276,14 @@ components:
           items:
             type: string
             format: uuid
+        memberJoins:
+          description: >-
+            Entry term of the members who joined after the start of the year. A member absent from this list
+            is a member since the first term and pays the annual group fee. When the field is omitted on a write,
+            members already in the band keep their entry term and new members count from the start of the year.
+          type: array
+          items:
+            $ref: '#/components/schemas/BandMemberJoin'
     BandType:
       type: string
       enum: [INDEPENDENT, WORKSHOP]
@@ -1288,6 +1296,25 @@ components:
           items:
             type: string
             format: uuid
+        memberJoins:
+          description: >-
+            Entry term of the members who joined after the start of the year. A member absent from this list
+            is a member since the first term and pays the annual group fee. When the field is omitted on a write,
+            members already in the band keep their entry term and new members count from the start of the year.
+          type: array
+          items:
+            $ref: '#/components/schemas/BandMemberJoin'
+    BandMemberJoin:
+      type: object
+      required: [musicianId, joinedTermId]
+      properties:
+        musicianId:
+          type: string
+          format: uuid
+        joinedTermId:
+          description: Term of the band's accounting year from which the musician is a member.
+          type: string
+          format: uuid
     IndividualCourse:
       type: object
       required: [musicianId, teacherId, instrument, weekday, startTime, sharedSlot, active]

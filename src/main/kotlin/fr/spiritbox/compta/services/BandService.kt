@@ -8,6 +8,8 @@ import fr.spiritbox.compta.domain.MusicianEntity
 import fr.spiritbox.compta.domain.TeacherEntity
 import fr.spiritbox.compta.openapi.model.Band
 import fr.spiritbox.compta.openapi.model.BandMembers
+import fr.spiritbox.compta.openapi.model.BandMemberJoin
+import fr.spiritbox.compta.domain.TermEntity
 import fr.spiritbox.compta.repositories.BandMemberRepository
 import fr.spiritbox.compta.repositories.BandRepository
 import fr.spiritbox.compta.repositories.AccountingYearSettingsRepository
@@ -64,7 +66,7 @@ class BandService(
             durationMinutes = requireDuration(band)
         }
         bandRepository.persist(entity).awaitSuspending()
-        replaceMembers(entity, band.memberIds)
+        replaceMembers(entity, band.memberIds, band.memberJoins)
 
         mapper.run { getBand(requireNotNull(entity.id)).toDto() }
     }
@@ -82,7 +84,7 @@ class BandService(
     suspend fun replaceBandMembers(id: UUID, bandMembers: BandMembers): Band = panacheCoroutine.withTransaction {
         val entity = getBandForUpdate(id)
         lifecycleService.requireStructureMutable(entity.settings)
-        replaceMembers(entity, bandMembers.memberIds)
+        replaceMembers(entity, bandMembers.memberIds, bandMembers.memberJoins)
 
         mapper.run { getBand(id).toDto() }
     }
@@ -103,7 +105,7 @@ class BandService(
         entity.weekday = band.weekday
         entity.startTime = startTime
         entity.durationMinutes = requireDuration(band)
-        replaceMembers(entity, band.memberIds)
+        replaceMembers(entity, band.memberIds, band.memberJoins)
 
         mapper.run { getBand(id).toDto() }
     }
@@ -159,21 +161,48 @@ class BandService(
         }
     }
 
-    private suspend fun replaceMembers(band: BandEntity, memberIds: List<UUID>) {
-        val musicians = getMusicians(memberIds.distinct())
-        val bandId = requireNotNull(band.id) { "Cannot replace members before band is persisted." }
-        bandMemberRepository.delete("band.id", bandId).awaitSuspending()
+    /**
+     * Aligne les membres du groupe sur [memberIds] sans recréer ceux qui restent, pour garder leur trimestre d'entrée.
+     * [memberJoins] donne le trimestre d'entrée des membres arrivés en cours d'année ; absent, les membres conservés
+     * gardent le leur et les nouveaux comptent depuis le début de l'année.
+     */
+    private suspend fun replaceMembers(band: BandEntity, memberIds: List<UUID>, memberJoins: List<BandMemberJoin>?) {
+        val ids = memberIds.distinct()
+        val musicians = getMusicians(ids)
+        requireNotNull(band.id) { "Cannot replace members before band is persisted." }
+        val joinedTerms = memberJoins?.let { resolveJoinedTerms(band, ids, it) }
 
+        val existingByMusician = band.members.associateBy { requireNotNull(it.musician.id) }
+        val removed = band.members.filter { it.musician.id !in ids }
+        removed.forEach { bandMemberRepository.delete(it).awaitSuspending() }
         val members = musicians.map { musician ->
-            BandMemberEntity().apply {
+            val musicianId = requireNotNull(musician.id)
+            val member = existingByMusician[musicianId] ?: BandMemberEntity().apply {
                 this.band = band
                 this.musician = musician
             }
+            if (joinedTerms != null) member.joinedTerm = joinedTerms[musicianId]
+            if (member.id == null) bandMemberRepository.persist(member).awaitSuspending()
+            member
         }
-        members.forEach { bandMemberRepository.persist(it).awaitSuspending() }
-        // La suppression en masse contourne la session : sans cela, la réponse relirait la collection
-        // déjà chargée et renverrait les membres d'avant la requête.
         band.members = members.toMutableList()
+    }
+
+    /** Trimestre d'entrée par musicien ; le premier trimestre de l'année revient à « depuis le début » (null). */
+    private suspend fun resolveJoinedTerms(band: BandEntity, memberIds: List<UUID>, joins: List<BandMemberJoin>): Map<UUID, TermEntity?> {
+        if (joins.isEmpty()) return emptyMap()
+        // Les trimestres ne sont pas chargés avec le groupe : on relit l'année avec eux.
+        val yearTerms = getSettings(band.settings.year).terms
+        val terms = yearTerms.associateBy { requireNotNull(it.id) }
+        val firstTermId = yearTerms.minWithOrNull(compareBy<TermEntity> { it.displayOrder }.thenBy { it.startWeek })?.id
+        val duplicates = joins.groupingBy { it.musicianId }.eachCount().filterValues { it > 1 }.keys
+        if (duplicates.isNotEmpty()) throw BadRequestException("A member has several entry terms: ${duplicates.joinToString()}.")
+        return joins.associate { join ->
+            if (join.musicianId !in memberIds) throw BadRequestException("Musician ${join.musicianId} has an entry term but is not a member.")
+            val term = terms[join.joinedTermId]
+                ?: throw BadRequestException("Term ${join.joinedTermId} does not belong to accounting year ${band.settings.year}.")
+            join.musicianId to term.takeIf { it.id != firstTermId }
+        }
     }
 
     private suspend fun getMusicians(ids: List<UUID>): List<MusicianEntity> {

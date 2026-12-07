@@ -15,6 +15,7 @@ class BandRepository : PanacheRepositoryBase<BandEntity, UUID> {
         left join fetch band.teacher
         left join fetch band.members member
         left join fetch member.musician
+        left join fetch member.joinedTerm
         """.trimIndent(),
     ).list()
 
@@ -26,6 +27,7 @@ class BandRepository : PanacheRepositoryBase<BandEntity, UUID> {
         left join fetch band.teacher
         left join fetch band.members member
         left join fetch member.musician
+        left join fetch member.joinedTerm
         where settings.year = ?1
         """.trimIndent(),
         year,
@@ -53,6 +55,7 @@ class BandRepository : PanacheRepositoryBase<BandEntity, UUID> {
         left join fetch band.teacher
         left join fetch band.members member
         left join fetch member.musician
+        left join fetch member.joinedTerm
         where band.id = ?1
         """.trimIndent(),
         id,
