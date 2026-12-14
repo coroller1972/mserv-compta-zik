@@ -99,11 +99,16 @@ class Mapper(private val snapshotAccess: SnapshotAccessPolicy) {
         weekday = weekday,
         startTime = startTime?.toString(),
         durationMinutes = if (type == fr.spiritbox.compta.domain.BandType.WORKSHOP) null else durationMinutes ?: DEFAULT_GROUP_MINUTES,
-        memberIds = members.mapNotNull { it.musician.id },
+        memberIds = members.filter { it.leftTerm == null }.mapNotNull { it.musician.id },
         memberJoins = members.mapNotNull { member ->
             val musicianId = member.musician.id ?: return@mapNotNull null
             val termId = member.joinedTerm?.id ?: return@mapNotNull null
             fr.spiritbox.compta.openapi.model.BandMemberJoin(musicianId = musicianId, joinedTermId = termId)
+        },
+        memberLeaves = members.mapNotNull { member ->
+            val musicianId = member.musician.id ?: return@mapNotNull null
+            val termId = member.leftTerm?.id ?: return@mapNotNull null
+            fr.spiritbox.compta.openapi.model.BandMemberLeave(musicianId = musicianId, leftTermId = termId)
         },
     )
 

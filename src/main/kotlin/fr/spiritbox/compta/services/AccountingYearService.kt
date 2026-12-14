@@ -139,7 +139,8 @@ class AccountingYearService(
                     durationMinutes = sourceBand.durationMinutes
                 }
                 bandRepository.persist(targetBand).awaitSuspending()
-                sourceBand.members.forEach { sourceMember ->
+                // Les anciens membres ne passent pas à l'année suivante.
+                sourceBand.members.filter { it.leftTerm == null }.forEach { sourceMember ->
                     bandMemberRepository.persist(BandMemberEntity().apply {
                         band = targetBand
                         musician = sourceMember.musician
@@ -212,8 +213,8 @@ class AccountingYearService(
             .groupingBy { it }
             .eachCount()
 
-        // Un membre arrivé en cours d'année ne compte qu'à partir de son trimestre d'entrée : il n'apparaît pas
-        // dans les trimestres précédents et ne paie donc pas la cotisation, facturée au premier trimestre.
+        // Un membre ne compte que de son trimestre d'entrée jusqu'au trimestre précédant sa sortie : arrivé en cours
+        // d'année, il ne paie pas la cotisation (facturée au premier trimestre) ; parti, sa cotisation reste comptée.
         val activeMemberIds = bands
             .flatMap { band -> band.members.filter { it.isMemberDuring(term) }.mapNotNull { it.musician.id } }
         val groupMemberIds = activeMemberIds.toSet()
@@ -716,8 +717,10 @@ class AccountingYearService(
 
     private fun conflict(message: String): Nothing = throw ClientErrorException(message, Response.Status.CONFLICT)
 
+    /** Membre pendant [term] : entré au plus tard ce trimestre et pas encore sorti. */
     private fun BandMemberEntity.isMemberDuring(term: TermEntity): Boolean =
-        joinedTerm?.let { it.displayOrder <= term.displayOrder } ?: true
+        (joinedTerm?.let { it.displayOrder <= term.displayOrder } ?: true) &&
+            (leftTerm?.let { term.displayOrder < it.displayOrder } ?: true)
 
     private fun generateStudentInvoicePdf(
         year: Int,

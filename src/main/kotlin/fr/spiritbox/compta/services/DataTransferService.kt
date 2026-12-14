@@ -215,8 +215,14 @@ class DataTransferService(
             if (year !in settingsYears) errors += "Band ${band.id ?: band.name} references missing year $year."
             band.teacherId?.let { if (it !in teacherIds) errors += "Band ${band.id ?: band.name} references missing teacher $it." }
             band.memberIds.forEach { if (it !in musicianIds) errors += "Band ${band.id ?: band.name} references missing musician $it." }
+            val formerIds = band.memberLeaves.orEmpty().map { it.musicianId }
+            band.memberLeaves.orEmpty().forEach { leave ->
+                if (leave.musicianId !in musicianIds) errors += "Band ${band.id ?: band.name} references missing musician ${leave.musicianId}."
+                if (leave.musicianId in band.memberIds) errors += "Band ${band.id ?: band.name} lists ${leave.musicianId} as both current and former member."
+                if (termById[leave.leftTermId]?.second != year) errors += "Band ${band.id ?: band.name} references leaving term ${leave.leftTermId} outside $year."
+            }
             band.memberJoins.orEmpty().forEach { join ->
-                if (join.musicianId !in band.memberIds) errors += "Band ${band.id ?: band.name} gives an entry term to non-member ${join.musicianId}."
+                if (join.musicianId !in band.memberIds && join.musicianId !in formerIds) errors += "Band ${band.id ?: band.name} gives an entry term to non-member ${join.musicianId}."
                 if (termById[join.joinedTermId]?.second != year) errors += "Band ${band.id ?: band.name} references entry term ${join.joinedTermId} outside $year."
             }
         }
@@ -374,11 +380,13 @@ class DataTransferService(
             bandRepository.persist(band).awaitSuspending()
             requireNotNull(dto.id) { "Band id is required in import." }.let { bandsById[it] = band }
             val joinedTermIds = dto.memberJoins.orEmpty().associate { it.musicianId to it.joinedTermId }
-            dto.memberIds.distinct().forEach { musicianId ->
+            val leftTermIds = dto.memberLeaves.orEmpty().associate { it.musicianId to it.leftTermId }
+            (dto.memberIds + leftTermIds.keys).distinct().forEach { musicianId ->
                 bandMemberRepository.persist(BandMemberEntity().apply {
                     this.band = band
                     this.musician = musiciansById.required(musicianId, "Musician")
                     this.joinedTerm = joinedTermIds[musicianId]?.let { termsById.required(it, "Term") }
+                    this.leftTerm = leftTermIds[musicianId]?.let { termsById.required(it, "Term") }
                 }).awaitSuspending()
             }
         }
