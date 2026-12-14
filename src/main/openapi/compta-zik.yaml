@@ -1278,12 +1278,21 @@ components:
             format: uuid
         memberJoins:
           description: >-
-            Entry term of the members who joined after the start of the year. A member absent from this list
-            is a member since the first term and pays the annual group fee. When the field is omitted on a write,
+            Entry term of the members (current or former) who joined after the start of the year. A member absent
+            from this list is a member since the first term and pays the annual group fee. When the field is omitted on a write,
             members already in the band keep their entry term and new members count from the start of the year.
           type: array
           items:
             $ref: '#/components/schemas/BandMemberJoin'
+        memberLeaves:
+          description: >-
+            Former members, with the first term in which they are no longer members. They still count, with their
+            annual group fee, in the terms before. memberIds lists current members only. When the field is omitted on
+            a write, former members are kept and a member removed from memberIds is deleted as if never a member;
+            when it is given, it lists every former member to keep.
+          type: array
+          items:
+            $ref: '#/components/schemas/BandMemberLeave'
     BandType:
       type: string
       enum: [INDEPENDENT, WORKSHOP]
@@ -1298,12 +1307,32 @@ components:
             format: uuid
         memberJoins:
           description: >-
-            Entry term of the members who joined after the start of the year. A member absent from this list
-            is a member since the first term and pays the annual group fee. When the field is omitted on a write,
+            Entry term of the members (current or former) who joined after the start of the year. A member absent
+            from this list is a member since the first term and pays the annual group fee. When the field is omitted on a write,
             members already in the band keep their entry term and new members count from the start of the year.
           type: array
           items:
             $ref: '#/components/schemas/BandMemberJoin'
+        memberLeaves:
+          description: >-
+            Former members, with the first term in which they are no longer members. They still count, with their
+            annual group fee, in the terms before. memberIds lists current members only. When the field is omitted on
+            a write, former members are kept and a member removed from memberIds is deleted as if never a member;
+            when it is given, it lists every former member to keep.
+          type: array
+          items:
+            $ref: '#/components/schemas/BandMemberLeave'
+    BandMemberLeave:
+      type: object
+      required: [musicianId, leftTermId]
+      properties:
+        musicianId:
+          type: string
+          format: uuid
+        leftTermId:
+          description: First term of the band's accounting year in which the musician is no longer a member.
+          type: string
+          format: uuid
     BandMemberJoin:
       type: object
       required: [musicianId, joinedTermId]

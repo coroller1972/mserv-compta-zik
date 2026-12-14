@@ -45,6 +45,11 @@ open class BandMemberEntity : PanacheEntityBase {
     @JoinColumn(name = "joined_term_id")
     open var joinedTerm: TermEntity? = null
 
+    /** Premier trimestre où le musicien n'est plus membre ; null pour un membre actuel. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "left_term_id")
+    open var leftTerm: TermEntity? = null
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     open var createdAt: Instant? = null
